@@ -146,8 +146,8 @@
     <div class="card">
       <div class="top" style="align-items:center"><h2 style="margin:0">Price test</h2>
         <label class="switch" title="Run the price test"><input type="checkbox" id="ptOn"><span></span></label></div>
-      <p class="muted" style="font-size:13px; margin:8px 0 10px">Each new phone is shown one yearly price and keeps it. The winner is the price that earns the most per 100 people who see the paywall, not the one with the most trials. Only switch this on once all four yearly products are approved in App Store Connect.</p>
-      <div class="table"><table class="ptable" style="min-width:0"><thead><tr><th>In test</th><th>Yearly price</th><th>Saw paywall</th><th>Started</th><th>Rate</th><th>$ per 100 views</th></tr></thead><tbody id="prices"></tbody></table></div>
+      <p class="muted" style="font-size:13px; margin:8px 0 10px">Each new phone is shown one yearly price and keeps it. The winner is the price that leaves the most profit per 100 people who see the paywall (after Apple's 15%, refunds, trials that cancel and AI scan costs, using the numbers in Economics), not the one with the most trials. Only switch this on once all four yearly products are approved in App Store Connect.</p>
+      <div class="table"><table class="ptable" style="min-width:0"><thead><tr><th>In test</th><th>Yearly price</th><th>Saw paywall</th><th>Started</th><th>Rate</th><th>Profit per 100 views</th></tr></thead><tbody id="prices"></tbody></table></div>
       <p class="muted" style="font-size:12px; margin:10px 0 0" id="ptNote"></p>
     </div>
 
@@ -408,10 +408,18 @@ const SOURCE_NAMES = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTu
 function renderGrowth() {
   const g = growth; if (!g) return;
   $("ptOn").checked = g.enabled;
+  // Profit, not revenue: what a person who starts at this price leaves after Apple's 15%, refunds, trials that
+  // cancel, and their AI scan cost (trial scans for everyone who starts, a year of scans for those who pay).
+  const e = data ? econInputs() : ECON;
+  const cap = Number((data && data.settings.cap_yearly_usd) ?? SAFE.cap_yearly_usd);
+  const scanners = data ? data.users.filter((x) => x.scans_month > 0) : [];
+  const aiYear = Math.min(cap, scanners.length ? scanners.reduce((a, x) => a + (x.cost_month || 0), 0) / scanners.length : cap / 2) * 12;
+  const trialAI = Number((data && data.settings.cap_trial_usd) ?? SAFE.cap_trial_usd) / 2;
+  const profitPerStart = (price) => (e.trial_to_paid / 100) * (price * 0.85 * (1 - e.refund / 100) - aiYear) - trialAI;
   const rows = g.prices.map((p) => {
     const started = p.trials + p.purchases;
     const rate = p.views ? started / p.views : 0;
-    return { ...p, started, rate, per100: rate * p.price * 100 };
+    return { ...p, started, rate, per100: rate * profitPerStart(p.price) * 100 };
   });
   const enough = rows.filter((r) => r.views >= 100);
   const best = enough.length ? enough.reduce((a, b) => (b.per100 > a.per100 ? b : a)) : null;
@@ -420,7 +428,7 @@ function renderGrowth() {
     <td data-label="Yearly price"><b>$${r.price.toFixed(2)}</b></td>
     <td data-label="Saw paywall">${r.views}</td><td data-label="Started">${r.started}</td>
     <td data-label="Rate">${r.views ? (r.rate * 100).toFixed(1) + "%" : "–"}</td>
-    <td data-label="$ per 100 views" class="${best && best.id === r.id ? "best" : ""}">${r.views ? "$" + r.per100.toFixed(0) : "–"}${best && best.id === r.id ? " · best" : ""}</td></tr>`).join("");
+    <td data-label="Profit per 100 views" class="${best && best.id === r.id ? "best" : ""}">${r.views ? (r.per100 < 0 ? "−$" : "$") + Math.abs(r.per100).toFixed(0) : "–"}${best && best.id === r.id ? " · best" : ""}</td></tr>`).join("");
   $("ptNote").textContent = best ? `Leading: $${best.price.toFixed(2)} a year. Keep the test running until every price has at least 300 paywall views before deciding.`
     : "Results show once each price has 100 paywall views. Assumes trials turn into paid at the same rate for every price; check renewals in App Store Connect too.";
   $("sources").innerHTML = g.sources.map((x) => `<div class="stat"><b>${x.count}</b><span>${SOURCE_NAMES[x.source]}</span></div>`).join("");
